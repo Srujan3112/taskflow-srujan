@@ -1,0 +1,400 @@
+{
+  "info": {
+    "name": "TaskFlow API (full)",
+    "description": "Complete collection for the TaskFlow backend. Requests are grouped under **seed** → **auth** / **projects** / **project-tasks** / **tasks** / **errors**.\n\n**Flow:** Run **seed → auth → Login (seed user)** first (sets `token`, `userId`). Then **projects** / **project-tasks** as needed. **Create task** sets `taskId`.\n\n**Seeded data** (`RUN_SEED=true`): project `b0000000-0000-4000-8000-000000000001`, tasks `c0000000-0000-4000-8000-000000000001` … `003`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "token", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "projectId", "value": "" },
+    { "key": "taskId", "value": "" },
+    { "key": "seedProjectId", "value": "b0000000-0000-4000-8000-000000000001" },
+    { "key": "nextCursor", "value": "" },
+    { "key": "prevCursor", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "seed",
+      "description": "Default happy-path and reference flows against a seeded or freshly registered API. Start with **auth**.",
+      "item": [
+        {
+          "name": "auth",
+          "description": "Register, login, and sample auth error responses.",
+          "item": [
+            {
+              "name": "Login (seed user)",
+              "request": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"password123\"\n}"
+                },
+                "url": "{{baseUrl}}/auth/login",
+                "description": "Response `200`: `{ \"token\", \"user\": { \"id\", \"name\", \"email\" } }`"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "  const j = pm.response.json();",
+                      "  pm.collectionVariables.set('token', j.token);",
+                      "  pm.collectionVariables.set('userId', j.user.id);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Register",
+              "request": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Jane Doe\",\n  \"email\": \"jane-{{$timestamp}}@example.com\",\n  \"password\": \"secret12345\"\n}"
+                },
+                "url": "{{baseUrl}}/auth/register",
+                "description": "Response `201`: same shape as login."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "if (pm.response.code === 201) {",
+                      "  const j = pm.response.json();",
+                      "  pm.collectionVariables.set('token', j.token);",
+                      "  pm.collectionVariables.set('userId', j.user.id);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Register — validation error (400)",
+              "request": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"\",\n  \"email\": \"not-an-email\",\n  \"password\": \"short\"\n}"
+                },
+                "url": "{{baseUrl}}/auth/register",
+                "description": "Expect `400` `{ \"error\": \"validation failed\", \"fields\": { ... } }`"
+              }
+            },
+            {
+              "name": "Login — wrong password (401)",
+              "request": {
+                "method": "POST",
+                "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"test@example.com\",\n  \"password\": \"wrong-password\"\n}"
+                },
+                "url": "{{baseUrl}}/auth/login",
+                "description": "Expect `401` `{ \"error\": \"unauthorized\" }`"
+              }
+            }
+          ]
+        },
+        {
+          "name": "projects",
+          "description": "`/projects` and `/projects/:id` (not task sub-routes — see **project-tasks**).",
+          "item": [
+            {
+              "name": "List projects",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects?limit=20",
+                "description": "Keyset pagination. Response includes `projects`, `total`, `limit`, `has_next`, `has_prev`, `next_cursor`, `prev_cursor`."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "  const j = pm.response.json();",
+                      "  if (j.next_cursor) pm.collectionVariables.set('nextCursor', j.next_cursor);",
+                      "  if (j.prev_cursor) pm.collectionVariables.set('prevCursor', j.prev_cursor);",
+                      "  if (j.projects && j.projects.length && !pm.collectionVariables.get('projectId')) {",
+                      "    pm.collectionVariables.set('projectId', j.projects[0].id);",
+                      "  }",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "List projects (starting_after cursor)",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects?limit=10&starting_after={{nextCursor}}",
+                "description": "Use `nextCursor` from a previous **List projects** response."
+              }
+            },
+            {
+              "name": "Create project",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{token}}" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"API Test Project\",\n  \"description\": \"From Postman\"\n}"
+                },
+                "url": "{{baseUrl}}/projects",
+                "description": "Response `201`: full project JSON including `id`, `owner_id`, `created_at`."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "if (pm.response.code === 201) {",
+                      "  pm.collectionVariables.set('projectId', pm.response.json().id);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get project (by projectId)",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{projectId}}",
+                "description": "Response `200`: project fields plus `tasks[]` and `members[]`."
+              }
+            },
+            {
+              "name": "Get seeded Demo project",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{seedProjectId}}",
+                "description": "Works after seed: fixed UUID `b0000000-0000-4000-8000-000000000001`."
+              }
+            },
+            {
+              "name": "Project stats",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{projectId}}/stats",
+                "description": "Response `200`: `{ \"by_status\", \"by_assignee\" }`."
+              }
+            },
+            {
+              "name": "Patch project",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{token}}" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Renamed project\",\n  \"description\": \"Updated description\"\n}"
+                },
+                "url": "{{baseUrl}}/projects/{{projectId}}",
+                "description": "Owner only. Response `200`: updated project."
+              }
+            },
+            {
+              "name": "Delete project",
+              "request": {
+                "method": "DELETE",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{projectId}}",
+                "description": "Owner only. Response `204` empty body. **Destructive** — removes all tasks in the project."
+              }
+            }
+          ]
+        },
+        {
+          "name": "project-tasks",
+          "description": "`GET|POST /projects/:id/tasks` — list/create tasks for a project.",
+          "item": [
+            {
+              "name": "List tasks (status filter)",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{projectId}}/tasks?status=todo&limit=20",
+                "description": "`status`: `todo` | `in_progress` | `done`"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "if (pm.response.code === 200) {",
+                      "  const j = pm.response.json();",
+                      "  if (j.next_cursor) pm.collectionVariables.set('nextCursor', j.next_cursor);",
+                      "  if (j.prev_cursor) pm.collectionVariables.set('prevCursor', j.prev_cursor);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "List tasks (assignee filter)",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{projectId}}/tasks?assignee={{userId}}&limit=20",
+                "description": "Requires `userId` from login."
+              }
+            },
+            {
+              "name": "List tasks (starting_after cursor)",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/projects/{{projectId}}/tasks?limit=5&starting_after={{nextCursor}}",
+                "description": "Uses task-list `next_cursor` from a prior list response."
+              }
+            },
+            {
+              "name": "Create task",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{token}}" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"New task from Postman\",\n  \"description\": \"optional body\",\n  \"priority\": \"high\",\n  \"assignee_id\": null,\n  \"due_date\": \"2026-12-31\"\n}"
+                },
+                "url": "{{baseUrl}}/projects/{{projectId}}/tasks",
+                "description": "New tasks start as `status: \"todo\"`. Response `201`."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "if (pm.response.code === 201) {",
+                      "  pm.collectionVariables.set('taskId', pm.response.json().id);",
+                      "}"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "tasks",
+          "description": "`PATCH|DELETE /tasks/:id` — update or remove a task by id.",
+          "item": [
+            {
+              "name": "Patch task (status + priority)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{token}}" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"status\": \"in_progress\",\n  \"priority\": \"medium\"\n}"
+                },
+                "url": "{{baseUrl}}/tasks/{{taskId}}",
+                "description": "All body fields optional. Response `200`: full task."
+              }
+            },
+            {
+              "name": "Patch task (title, due_date, assignee)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{token}}" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Updated title\",\n  \"due_date\": \"2026-06-01\",\n  \"assignee_id\": \"{{userId}}\"\n}"
+                },
+                "url": "{{baseUrl}}/tasks/{{taskId}}",
+                "description": "Set `assignee_id` to JSON `null` to clear assignee."
+              }
+            },
+            {
+              "name": "Patch task (clear due_date + assignee)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  { "key": "Authorization", "value": "Bearer {{token}}" },
+                  { "key": "Content-Type", "value": "application/json" }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"due_date\": null,\n  \"assignee_id\": null\n}"
+                },
+                "url": "{{baseUrl}}/tasks/{{taskId}}",
+                "description": "Clears optional fields."
+              }
+            },
+            {
+              "name": "Delete task",
+              "request": {
+                "method": "DELETE",
+                "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+                "url": "{{baseUrl}}/tasks/{{taskId}}",
+                "description": "Project owner **or** task creator. Response `204`."
+              }
+            }
+          ]
+        },
+        {
+          "name": "errors",
+          "description": "Sample unauthenticated / bad-token responses.",
+          "item": [
+            {
+              "name": "GET /projects — no token (401)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/projects",
+                "description": "Missing `Authorization` → `401` `{ \"error\": \"unauthorized\" }`."
+              }
+            },
+            {
+              "name": "GET /projects — invalid Bearer (401)",
+              "request": {
+                "method": "GET",
+                "header": [{ "key": "Authorization", "value": "Bearer not-a-real-jwt" }],
+                "url": "{{baseUrl}}/projects",
+                "description": "Invalid JWT → `401`."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
